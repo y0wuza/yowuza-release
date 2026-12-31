@@ -116,14 +116,14 @@ ctx.connect(input.InputBegan,function(e,handled)
 end)
 local coral=Color3.fromRGB(255,114,75)
 local function delayControl(id,name,limit)
-    return {id=id,name=name,icon="clock",control=function(row,w)
-        local readout=ctx.label(row,298,15,108,32,timing[id].." ms",15,Color3.fromRGB(249,244,233),Enum.Font.Code,true)
+    return {id=id,name=name,icon="clock",control=function(row,w,mobile)
+        local readout=ctx.label(row,mobile and w/2-54 or 298,mobile and 50 or 15,108,32,timing[id].." ms",15,Color3.fromRGB(249,244,233),Enum.Font.Code,true)
         local function adjust(x,text,delta)
-            local b=ctx.button(row,x,14,36,34,Color3.fromRGB(52,52,49),5,function()
+            local b=ctx.button(row,mobile and (delta<0 and 6 or w-50) or x,mobile and 44 or 14,mobile and 44 or 36,mobile and 44 or 34,Color3.fromRGB(52,52,49),5,function()
                 timing[id]=math.clamp(timing[id]+delta,0,limit)
                 readout.Text=timing[id].." ms"
             end)
-            ctx.label(b,0,0,36,34,text,17,coral,nil,true)
+            ctx.label(b,0,0,mobile and 44 or 36,mobile and 44 or 34,text,17,coral,nil,true)
         end
         adjust(258,"−",-10)
         adjust(410,"+",10)
@@ -338,6 +338,8 @@ gui.Destroying:Connect(function()
     hud:Destroy()
 end)
 local pending=true
+local touch=UIS.TouchEnabled and not UIS.KeyboardEnabled
+local mobileResize
 window=box(gui,0,0,824,544)
 window.AnchorPoint=Vector2.new(.5,.5)
 window.Position=UDim2.fromScale(.5,.5)
@@ -359,7 +361,9 @@ prefs.windowSize=math.clamp(math.round(prefs.windowSize/5)*5,65,115)
 local function resize()
     local s=gui.AbsoluteSize
     if s.X<1 or s.Y<1 then return end
+    if mobileResize then mobileResize(s) return end
     local z=math.min(prefs.windowSize/100,(s.X-12)/824,(s.Y-12)/544)
+    if touch then z=math.min(1,(s.X-12)/356,(s.Y-12)/242) end
     z=math.max(.1,z)
     if scale.Scale~=z then
         scale.Scale=z
@@ -925,6 +929,7 @@ local function entrance(startHub)
         if not alive then return end
         jacket.Parent=rail
         stage:Destroy()
+        if touch then pending=false resize() return end
         reveal.ClipsDescendants=true
         reveal.Visible=true
         local from=factory and 212 or 560
@@ -945,7 +950,8 @@ local function entrance(startHub)
         if accept then open() else gui:Destroy() end
     end
     local function prompt()
-        local panel=box(card,212,0,348,212)
+        if touch then jacket.Visible=false end
+        local panel=box(card,touch and 0 or 212,0,348,212)
         panel.ClipsDescendants=true
         label(panel,16,21,305,36,"Universal mode",23,paper,bold)
         label(panel,16,64,310,24,"No game-specific tools here.",14,sub)
@@ -954,6 +960,13 @@ local function entrance(startHub)
         label(yes,0,0,182,43,"Use universal",15,ink,bold,true)
         local cancel=button(panel,208,145,116,43,edge,5,function() choose(false) end,tile)
         label(cancel,0,0,116,43,"Cancel",15,paper,med,true)
+        if touch then
+            layout[stage].x=238
+            layout[card].w=348
+            stage.Position=frame(348,212)
+            card.Size=px(pixels(348),pixels(212))
+            return
+        end
         play(.24,function(t)
             if chosen then return end
             local p=1-(1-t)^3
@@ -1068,7 +1081,7 @@ end
 local function switch(p,x,y,on,fn)
     local off=rgb(68,68,64)
     local knob,busy
-    local track=button(p,x,y,48,36,nil,nil,function()
+    local track=button(p,x,y,48,touch and 48 or 36,nil,nil,function()
         if busy then return end
         busy=true
         local accepted=fn(not on)
@@ -1079,7 +1092,7 @@ local function switch(p,x,y,on,fn)
         animate(knob.Parent,{BackgroundColor3=on and hot or off},.13)
         animate(knob,{Position=px(pixels(layout[knob].x),pixels(3)),BackgroundColor3=on and ink or paper},.13)
     end)
-    local well=box(track,4,7,40,22,on and hot or off,12)
+    local well=box(track,4,touch and 13 or 7,40,22,on and hot or off,12)
     knob=box(well,on and 21 or 3,3,16,16,on and ink or paper,10)
 end
 
@@ -1160,7 +1173,34 @@ local function installUniversal()
     local dragging
     local function slider(group,id,name,min,max,step,value)
         values[id]=value
-        feature(group,id,name,"").control=function(row,w)
+        feature(group,id,name,"").control=function(row,w,mobile)
+            if mobile then
+                local valueText=label(row,w-58,0,58,44,tostring(values[id]),16,hi,mono,true)
+                local bar=box(row,66,64,w-132,5,edge,2)
+                local fill=box(bar,0,0,1,5,hot,2)
+                local knob=box(bar,0,0,20,20,paper,12)
+                knob.AnchorPoint=Vector2.new(.5,.5)
+                local function update(v)
+                    v=math.clamp(math.round(v/step)*step,min,max)
+                    values[id]=v
+                    valueText.Text=tostring(math.round(v*100)/100)
+                    local t=(v-min)/(max-min)
+                    fill.Size=UDim2.fromScale(t,1)
+                    knob.Position=UDim2.fromScale(t,.5)
+                end
+                update(values[id])
+                for _,dir in ipairs({-1,1}) do
+                    local b=button(row,dir<0 and 5 or w-49,44,44,44,edge,6,function() update(values[id]+dir*step) end)
+                    label(b,0,0,44,44,dir<0 and "−" or "+",22,paper,med,true)
+                end
+                local hit=button(row,52,44,w-104,44,nil,nil,function(input)
+                    if input and input.Position then
+                        local t=(input.Position.X-bar.AbsolutePosition.X)/math.max(1,bar.AbsoluteSize.X)
+                        update(min+t*(max-min))
+                    end
+                end)
+                return
+            end
             local readout=label(row,w-61,14,54,34,"",16,paper,mono,true)
             local bar=box(row,258,29,w-390,4,rgb(81,81,76),2)
             local fill=box(bar,0,0,1,4,hot,2)
@@ -1348,8 +1388,8 @@ local function installUniversal()
         return function() c:Disconnect() if cam and cam.CFrame==last then cam.CFrame=original end end
     end)
     local username=""
-    feature(V,"username","Player Username","").control=function(row,w)
-        local field=box(row,248,13,w-370,36,side,5,"TextBox")
+    feature(V,"username","Player Username","").control=function(row,w,mobile)
+        local field=box(row,mobile and 10 or 248,mobile and 42 or 13,mobile and w-20 or w-370,mobile and 44 or 36,side,5,"TextBox")
         outline(field,edge)
         field.Font=med
         textSize(field,13)
@@ -1762,11 +1802,13 @@ layout[list].special(list)
 list.ScrollingDirection=Enum.ScrollingDirection.Y
 list.ClipsDescendants=true
 box(main,236,112,564,1,edge)
+local tabs={}
 local function filterTab(x,w,name,active)
     local tab=button(main,x,70,w,42,nil,nil,function()
         if activeOnly~=active then activeOnly=active draw(true) end
     end)
     local caption=label(tab,0,0,w,40,name,14,paper,bold)
+    table.insert(tabs,tab)
     local rule=box(tab,0,40,w-9,3,hot)
     return function(n)
         caption.Text=name.."  "..n
@@ -1792,14 +1834,19 @@ local function lower(s)
 end
 local activeCount=0
 local function addRow(f,y,index)
-    local w=578
-    local row=box(list,1,y,w,62,nil,4)
+    local w=touch and layout[list].w-8 or 578
+    local h=touch and (f.control and 94 or 76) or 62
+    local row=box(list,1,y,w,h,nil,4)
     row.MouseEnter:Connect(function() row.BackgroundTransparency=0 row.BackgroundColor3=tile end)
     row.MouseLeave:Connect(function() row.BackgroundTransparency=1 end)
-    box(row,10,61,558,1,edge)
+    box(row,10,h-1,w-20,1,edge)
     local number=label(row,10,0,31,61,string.format("%02d",index),14,muted,mono)
-    local name=label(row,48,8,388,23,f.name,16,paper,bold)
-    if not f.control then label(row,48,30,410,23,f.desc,13,sub,regular) end
+    number.Visible=not touch
+    local name=label(row,touch and 10 or 48,8,touch and w-114 or 388,23,f.name,16,paper,bold)
+    if not f.control then
+        local desc=label(row,touch and 10 or 48,30,touch and w-114 or 410,touch and 39 or 23,f.desc,13,sub,regular)
+        if touch then desc.TextWrapped=true desc.TextYAlignment=Enum.TextYAlignment.Top end
+    end
     local function status()
         number.TextColor3=f.enabled and hi or muted
     end
@@ -1807,9 +1854,9 @@ local function addRow(f,y,index)
     local star
     local function renderStar()
         star:ClearAllChildren()
-        icon(star,9,9,"star",prefs.stars[f.id] and hi or muted)
+        icon(star,touch and 14 or 9,touch and 14 or 9,"star",prefs.stars[f.id] and hi or muted)
     end
-    star=button(row,466,12,38,38,nil,5,function()
+    star=button(row,touch and w-100 or 466,touch and (f.control and 0 or 14) or 12,touch and 48 or 38,touch and 48 or 38,nil,5,function()
         prefs.stars[f.id]=not prefs.stars[f.id] or nil
         save()
         if current==2 then draw() else renderStar() end
@@ -1817,11 +1864,11 @@ local function addRow(f,y,index)
     renderStar()
     if f.control then
         local d=layout[name]
-        d.y,d.h,d.w=0,61,204
+        d.y,d.h,d.w=0,touch and 44 or 61,touch and w-112 or 204
         place(name,d)
-        f.control(row,w)
+        f.control(row,w,touch)
     elseif f.apply then
-        switch(row,524,13,f.enabled,function(on)
+        switch(row,touch and w-49 or 524,touch and 14 or 13,f.enabled,function(on)
             if running[f.id] then return false end
             running[f.id]=true
             local ok,err=pcall(f.apply,on)
@@ -1838,9 +1885,10 @@ local function addRow(f,y,index)
             end
         end)
     else
-        local play=button(row,525,14,46,33,edge,5,function() launch(f) end,tint)
-        icon(play,13,6,"play",hi)
+        local play=button(row,touch and w-48 or 525,14,46,touch and 48 or 33,edge,5,function() launch(f) end,tint)
+        icon(play,13,touch and 14 or 6,"play",hi)
     end
+    return h
 end
 local function group(f)
     if f.gameOnly then return gameTab end
@@ -1883,12 +1931,11 @@ draw=function(resetScroll)
             label(list,11,h+4,300,28,section:upper(),12,hi,bold)
             h+=32
         end
-        addRow(f,h,i)
-        h+=62
+        h+=addRow(f,h,i)
     end
     contentHeight=h
     layout[list].special(list)
-    list.CanvasPosition=Vector2.new(0,math.clamp(scroll or 0,0,math.max(0,pixels(h-380))))
+    list.CanvasPosition=Vector2.new(0,math.clamp(scroll or 0,0,math.max(0,pixels(h-layout[list].h))))
     if #visible==0 then
         local titleText,hint="No features",""
         if searching then titleText,hint="No matches","Try a different search."
@@ -1896,6 +1943,12 @@ draw=function(resetScroll)
         elseif current==2 then titleText,hint="No favorites","Use the star beside a feature to save it here."
         elseif current==3 then titleText,hint="No recent features","Features you use will appear here." end
         if activeOnly then titleText,hint="Nothing active","Select All to see available features." end
+        if touch then
+            local mid=layout[list].h/2
+            label(list,8,mid-38,layout[list].w-16,28,titleText,18,paper,bold,true)
+            label(list,8,mid-10,layout[list].w-16,46,hint,14,sub,med,true).TextWrapped=true
+            return
+        end
         icon(list,278,132,searching and "search" or pages[current][2],hi)
         label(list,8,167,560,26,titleText,18,paper,bold,true)
         label(list,8,197,560,25,hint,14,sub,med,true)
@@ -2055,7 +2108,107 @@ connect(UIS.InputBegan,function(e,handled)
         task.defer(function() if alive then search:CaptureFocus() end end)
     end
 end)
+local function phoneLayout()
+    local screen=box(window,0,0,360,540,bg,10)
+    screen.Active=true
+    outline(screen,edge)
+    local function move(o,x,y,w,h)
+        local d=layout[o]
+        d.x,d.y,d.w,d.h=x,y,w,h
+        place(o,d)
+    end
+    for _,obj in ipairs({heading,searchBox,list,tabs[1],tabs[2],sorter,toast}) do obj.Parent=screen end
+    keycap.Visible=false
+    search:GetPropertyChangedSignal("Text"):Connect(function() keycap.Visible=false end)
+    textSize(heading,20)
+    local drawer=box(screen,0,54,360,480,side,nil,"ScrollingFrame")
+    drawer.ZIndex=4
+    drawer.ScrollBarThickness=4
+    drawer.ScrollingDirection=Enum.ScrollingDirection.Y
+    drawer.Visible=false
+    local function action(k,fn)
+        local b=button(screen,0,4,46,46,nil,6,fn,edge)
+        icon(b,13,13,k,paper)
+        return b
+    end
+    local browse=action("grid",function()
+        drawer.Visible=not drawer.Visible
+        if drawer.Visible then drawer.CanvasPosition=Vector2.zero search:ReleaseFocus() end
+    end)
+    local find=action("search",function()
+        drawer.Visible=false
+        searchBox.Visible=not searchBox.Visible
+        heading.Visible=not searchBox.Visible
+        if searchBox.Visible then search:CaptureFocus() else search:ReleaseFocus() search.Text="" end
+    end)
+    local hide=action("minus",function() search:ReleaseFocus() window.Visible=false end)
+    searchBox.Visible=false
+    local items={}
+    local function option(titleText,k,fn)
+        local b=button(drawer,0,0,300,48,nil,4,fn,edge)
+        icon(b,14,14,k,hi)
+        local t=label(b,50,0,246,48,titleText,16,paper,med)
+        table.insert(items,b)
+        return t
+    end
+    for _,idx in ipairs({1,4,5,6,7,2,3}) do
+        if idx~=1 or factory then
+            option(pages[idx][1],pages[idx][2],function()
+                current=idx
+                activeOnly=false
+                search.Text=""
+                searchBox.Visible=false
+                heading.Visible=true
+                drawer.Visible=false
+                draw(true)
+            end)
+        end
+    end
+    local motion
+    local function motionText() return prefs.motion and "Animations on" or "Animations off" end
+    motion=option(motionText(),"film",function()
+        prefs.motion=not prefs.motion
+        motion.Text=motionText()
+        save()
+    end)
+    option("Copy place ID","copy",function()
+        drawer.Visible=false
+        local ok=pcall(function() setclipboard(tostring(game.PlaceId)) end)
+        notify(ok and "Place ID copied" or tostring(game.PlaceId))
+    end)
+    option("Close yowuza.cc","close",function() gui:Destroy() end)
+    mobileResize=function(s)
+        local z=math.clamp(math.min((s.X-12)/336,(s.Y-12)/246),.1,1)
+        scale.Scale=z
+        local w=math.floor(math.min(580,(s.X-12)/z))
+        local h=math.floor(math.min(650,(s.Y-12)/z))
+        window.Position=UDim2.fromScale(.5,.5)
+        move(window,0,0,w,h)
+        move(screen,0,0,w,h)
+        move(browse,4,4,46,46)
+        move(heading,56,4,w-158,46)
+        move(find,w-98,4,46,46)
+        move(hide,w-50,4,46,46)
+        move(searchBox,51,6,w-152,42)
+        move(search,36,0,w-230,42)
+        search.PlaceholderText="Search"
+        move(clearSearch,w-192,4,36,34)
+        move(tabs[1],14,52,70,42)
+        move(tabs[2],92,52,94,42)
+        move(sorter,w-140,54,130,38)
+        move(list,4,98,w-8,h-104)
+        list.ScrollBarThickness=4
+        move(toast,6,h-54,w-12,48)
+        move(message,8,0,w-28,48)
+        move(drawer,0,54,w,h-54)
+        for i,b in ipairs(items) do move(b,6,(i-1)*50,w-12,48) end
+        drawer.CanvasSize=px(0,pixels(#items*50+6))
+        for obj,d in pairs(layout) do if obj.Parent then place(obj,d) end end
+        draw()
+    end
+end
 entrance(function()
     loadPlace()
-    if alive then draw(true) end
+    if not alive then return end
+    if touch then phoneLayout() else draw(true) end
 end)
